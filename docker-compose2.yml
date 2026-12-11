@@ -1,0 +1,138 @@
+services:
+  eureka-service:
+    build:
+      context: ./eureka
+      dockerfile: Dockerfile
+    container_name: eureka-service
+    ports:
+      - "8761:8761"
+    networks:
+      - spring-microservices-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8761/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: on-failure
+
+  # ---------------------------------------------------------------------------
+  # Stack tanpa ELK. Pola env sama dengan docker-compose.yml:
+  # cukup SPRING_PROFILES_ACTIVE=docker, sisanya dari application-docker.properties
+  # ---------------------------------------------------------------------------
+  api-gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    ports:
+      - "9001:9001"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  produk-service:
+    build:
+      context: ./produk
+      dockerfile: Dockerfile
+    container_name: produk-service
+    expose:
+      - "8081"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  pelanggan-service:
+    build:
+      context: ./pelanggan
+      dockerfile: Dockerfile
+    container_name: pelanggan-service
+    expose:
+      - "8082"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  auth-service:
+    build:
+      context: ./auth
+      dockerfile: Dockerfile
+    container_name: auth-service
+    expose:
+      - "8084"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  mail-service:
+    build:
+      context: ./mail
+      dockerfile: Dockerfile
+    container_name: mail-service
+    expose:
+      - "8087"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  order-service:
+    build:
+      context: ./order
+      dockerfile: Dockerfile
+    container_name: order-service
+    expose:
+      - "8083"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+      produk-service:
+        condition: service_started
+      pelanggan-service:
+        condition: service_started
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  order-read-service:
+    build:
+      context: ./order-read
+      dockerfile: Dockerfile
+    container_name: order-read-service
+    expose:
+      - "8088"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+networks:
+  spring-microservices-net:
+    driver: bridge

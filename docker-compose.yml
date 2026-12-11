@@ -1,0 +1,228 @@
+services:
+  eureka-service:
+    build:
+      context: ./eureka
+      dockerfile: Dockerfile
+    container_name: eureka-service
+    ports:
+      - "8761:8761"
+    networks:
+      - spring-microservices-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8761/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      logstash:
+        condition: service_healthy
+    restart: on-failure
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+    container_name: elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    networks:
+      - spring-microservices-net
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.17.0
+    container_name: logstash
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    depends_on:
+      - elasticsearch
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/5000'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    networks:
+      - spring-microservices-net
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.0
+    container_name: kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+    networks:
+      - spring-microservices-net
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    volumes:
+      - ./prometheus:/etc/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    ports:
+      - "9090:9090"
+    networks:
+      - spring-microservices-net
+    depends_on:
+      - eureka-service
+
+  # 4. Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    networks:
+      - spring-microservices-net
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+
+  # ---------------------------------------------------------------------------
+  # Service Spring Boot: cukup aktifkan profil "docker".
+  # Semua nilai lain ada di src/main/resources/application-docker.properties
+  # ---------------------------------------------------------------------------
+  api-gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    ports:
+      - "9001:9001"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+      logstash:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  produk-service:
+    build:
+      context: ./produk
+      dockerfile: Dockerfile
+    container_name: produk-service
+    expose:
+      - "8081"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+      logstash:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  pelanggan-service:
+    build:
+      context: ./pelanggan
+      dockerfile: Dockerfile
+    container_name: pelanggan-service
+    expose:
+      - "8082"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+      logstash:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  auth-service:
+    build:
+      context: ./auth
+      dockerfile: Dockerfile
+    container_name: auth-service
+    expose:
+      - "8084"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+      logstash:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  mail-service:
+    build:
+      context: ./mail
+      dockerfile: Dockerfile
+    container_name: mail-service
+    expose:
+      - "8087"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      logstash:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  order-service:
+    build:
+      context: ./order
+      dockerfile: Dockerfile
+    container_name: order-service
+    expose:
+      - "8083"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+      logstash:
+        condition: service_healthy
+      produk-service:
+        condition: service_started
+      pelanggan-service:
+        condition: service_started
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+  order-read-service:
+    build:
+      context: ./order-read
+      dockerfile: Dockerfile
+    container_name: order-read-service
+    expose:
+      - "8088"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      eureka-service:
+        condition: service_healthy
+      logstash:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - spring-microservices-net
+
+networks:
+  spring-microservices-net:
+    driver: bridge
+
+volumes:
+  elasticsearch_data:

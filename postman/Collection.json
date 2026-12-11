@@ -1,0 +1,823 @@
+﻿{
+    "info":  {
+                 "_postman_id":  "b1c0a4e2-7d33-4f18-9a20-abl000000002",
+                 "name":  "ABL - Microservices (MySQL + JWT + CQRS)",
+                 "description":  "# ABL Microservices\n\n## âš ï¸ Ada DUA jenis token sekarang\n\n| Folder | Token yang dipakai | Cara dapat |\n|---|---|---|\n| `PRODUK`, `[JENIS]`, `PELANGGAN` | `{{adminToken}}` | `AUTH \u003e Login Admin` |\n| `ORDER`, `ORDER-READ (CQRS)` | `{{token}}` | `AUTH \u003e Login` |\n\nSemua request **otomatis menyimpan token** ke variable masing-masing, jadi tidak perlu copy-paste.\n\n## Urutan pakai\n\n1. Nyalakan **MySQL** (XAMPP), **RabbitMQ**, lalu jalankan service **eureka**\n2. Jalankan service: **auth**, **produk**, **pelanggan**, **order**, **order-read**, **gateway**\n3. Jalankan `AUTH \u003e Login Admin` dulu (untuk folder produk \u0026 pelanggan)\n4. Jalankan `AUTH \u003e Login` (untuk folder order)\n5. Lanjut test folder lainnya\n\n## Kenapa produk/pelanggan perlu admin?\n\nHanya role `admin` boleh akses service `produk` dan `pelanggan`. Role lain dapat **403 Forbidden**.\nUser biasa (`pelanggan`) yang mau bikin order **tidak** perlu akses ke sana â€” `order`_service_ memanggilnya dari dalam dengan token internal sendiri.\n\n## Akun yang tersedia\n\n| Username | Password | Role | Token disimpan ke |\n|---|---|---|---|\n| `admin` | `admin123` | admin | `{{adminToken}}` |\n| bebas | bebas | pelanggan | `{{token}}` |\n\n\u003e Akun `admin` dibuat otomatis tiap `auth` start oleh `data.sql`.\n\u003e Akun pelanggan dibuat lewat `AUTH \u003e Register`.\n\n## Cara ganti target\n\nSemua request memakai `{{baseUrl}}`, default `http://localhost:9001` (lewat gateway).\nKalau gateway tidak jalan, ganti ke `http://localhost:8081` (produk), `http://localhost:8082` (pelanggan), `http://localhost:8083` (order), atau `http://localhost:8088` (order-read).",
+                 "schema":  "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+             },
+    "item":  [
+                 {
+                     "name":  "AUTH",
+                     "description":  "Service auth (8084). Tidak butuh token.\n\nAda 3 request: `Register` + `Login` menghasilkan `{{token}}` (role pelanggan), `Login Admin` menghasilkan `{{adminToken}}` (role admin).",
+                     "item":  [
+                                  {
+                                      "name":  "Register (buat pelanggan)",
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"username\": \"budi\",\n  \"password\": \"rahasia123\",\n  \"email\": \"budi@mail.com\",\n  \"nama\": \"Budi Santoso\",\n  \"alamat\": \"JL. Sudirman No. 1\",\n  \"jenis_kelamin\": \"LAKI_LAKI\"\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/auth/register",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "auth",
+                                                                               "register"
+                                                                           ]
+                                                              },
+                                                      "description":  "Daftar user baru. Role **otomatis = pelanggan**, tidak bisa dipilih dari request. Token hasil register disimpan ke `{{token}}`.\n\n**Otomatis membuat pelanggan:** setelah register berhasil, `auth` publish event ke RabbitMQ (`user.registered.queue`), lalu service `pelanggan` menangkapnya dan membuat record pelanggan dengan nama, alamat, dan jenis_kelamin dari request ini. Jadi tidak perlu lagi insert manual ke tabel pelanggan.\n\n`jenis_kelamin` harus `LAKI_LAKI` atau `PEREMPUAN`.\n\nUsername dipakai = **409**. Email dipakai = **409**."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Login (pelanggan)",
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"username\": \"budi\",\n  \"password\": \"rahasia123\"\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/auth/login",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "auth",
+                                                                               "login"
+                                                                           ]
+                                                              },
+                                                      "description":  "Login sebagai pelanggan. Token disimpan ke `{{token}}`, dipakai folder `ORDER` dan `ORDER-READ (CQRS)`.\n\nResponse: `{ token, username, email, role }`\n\nPassword salah atau username tidak ada = **401**."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Login Admin",
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"username\": \"admin\",\n  \"password\": \"admin123\"\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/auth/login",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "auth",
+                                                                               "login"
+                                                                           ]
+                                                              },
+                                                      "description":  "Login sebagai admin. Token disimpan ke `{{adminToken}}`, dipakai folder `PRODUK`, `[JENIS]`, dan `PELANGGAN`.\n\nAkun ini dibuat otomatis oleh `auth/src/main/resources/data.sql` tiap service start, jadi **tidak perlu register manual**.\n\nJalankan request ini **pertama kali** sebelum test produk/pelanggan."
+                                                  }
+                                  }
+                              ]
+                 },
+                 {
+                     "name":  "PRODUK",
+                     "description":  "Service produk (8081). **Hanya role admin**.\n\nButuh header `Authorization: Bearer {{adminToken}}`. Jalankan `AUTH \u003e Login Admin` dulu.\n\nUser biasa dapat **403 Forbidden**.",
+                     "item":  [
+                                  {
+                                      "name":  "Tambah Produk",
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}",
+                                                                         "description":  "Harus role admin"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"nama\": \"KOMPUTER\",\n  \"harga\": 10000,\n  \"deskripsi\": \"Merek Tiger\",\n  \"idjenis\": 1\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk"
+                                                                           ]
+                                                              },
+                                                      "description":  "Buat produk baru. Field: `nama`, `harga`, `deskripsi`, `idjenis`."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Update Produk",
+                                      "request":  {
+                                                      "method":  "PUT",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"nama\": \"KOMPUTER\",\n  \"harga\": 15000,\n  \"deskripsi\": \"Merek Tiger Update\",\n  \"idjenis\": 1\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk/1",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk",
+                                                                               "1"
+                                                                           ]
+                                                              },
+                                                      "description":  "Update produk berdasarkan ID."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Hapus Produk",
+                                      "request":  {
+                                                      "method":  "DELETE",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk/1",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk",
+                                                                               "1"
+                                                                           ]
+                                                              },
+                                                      "description":  "Hapus produk. Response 204 No Content."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Get Semua Produk",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk"
+                                                                           ]
+                                                              },
+                                                      "description":  "Ambil semua produk. Tetap butuh admin."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Get Produk Berdasarkan ID",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk/1",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk",
+                                                                               "1"
+                                                                           ]
+                                                              },
+                                                      "description":  "Ambil satu produk berdasarkan ID."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Get Produk Berdasarkan ID Jenis",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk?idjenis=1",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk"
+                                                                           ],
+                                                                  "query":  [
+                                                                                {
+                                                                                    "key":  "idjenis",
+                                                                                    "value":  "1"
+                                                                                }
+                                                                            ]
+                                                              },
+                                                      "description":  "Filter produk berdasarkan ID jenis, lewat query param `idjenis`."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "[NEGATIF] Token pelanggan - harus 403",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{token}}",
+                                                                         "description":  "Sengaja pakai token role pelanggan, bukan admin"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk"
+                                                                           ]
+                                                              },
+                                                      "description":  "Uji proteksi role. Pakai token `{{token}}` (role pelanggan).\n\nHarus balas **403 Forbidden**. Kalau dapat 200, berarti pengecekan role tidak aktif."
+                                                  }
+                                  }
+                              ]
+                 },
+                 {
+                     "name":  "[JENIS]",
+                     "description":  "Jenis produk. **Hanya role admin**, token `{{adminToken}}`.",
+                     "item":  [
+                                  {
+                                      "name":  "Tambah Jenis Produk",
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"jenis\": \"Makanan\"\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk/jenis",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk",
+                                                                               "jenis"
+                                                                           ]
+                                                              },
+                                                      "description":  "Buat jenis produk baru. Field: `jenis`."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Update Jenis Produk",
+                                      "request":  {
+                                                      "method":  "PUT",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"jenis\": \"Elektronik\"\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk/jenis/1",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk",
+                                                                               "jenis",
+                                                                               "1"
+                                                                           ]
+                                                              },
+                                                      "description":  "Update jenis produk berdasarkan ID."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Hapus Jenis Produk",
+                                      "request":  {
+                                                      "method":  "DELETE",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk/jenis/1",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk",
+                                                                               "jenis",
+                                                                               "1"
+                                                                           ]
+                                                              },
+                                                      "description":  "Hapus jenis produk. Response 204."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Get Semua Jenis",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk/jenis",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk",
+                                                                               "jenis"
+                                                                           ]
+                                                              },
+                                                      "description":  "Ambil semua jenis produk."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Get Jenis Berdasarkan ID",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/produk/jenis/1",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "produk",
+                                                                               "jenis",
+                                                                               "1"
+                                                                           ]
+                                                              },
+                                                      "description":  "Ambil satu jenis produk berdasarkan ID."
+                                                  }
+                                  }
+                              ]
+                 },
+                 {
+                     "name":  "PELANGGAN",
+                     "description":  "Service pelanggan (8082). **Hanya role admin**, token `{{adminToken}}`.\n\nPelanggan dibuat oleh customer sendiri lewat AUTH \u003e Register, jadi service ini **tidak punya create dan delete**. Admin hanya boleh membaca dan mengoreksi data. Email tidak bisa diubah - itu pengenal.",
+                     "item":  [
+                                  {
+                                      "name":  "Update Pelanggan",
+                                      "request":  {
+                                                      "method":  "PUT",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"nama\": \"Budi Santoso Update\",\n  \"alamat\": \"JL. Bypass No. 2\",\n  \"email\": \"budi@mail.com\",\n  \"jenis_kelamin\": \"LAKI_LAKI\"\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/pelanggan/{{pelangganId}}",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "pelanggan",
+                                                                               "1"
+                                                                           ]
+                                                              },
+                                                      "description":  "Update pelanggan. Field: `nama`, `alamat`, `email`, `jenis_kelamin`.\n\nKalau `email` tidak dikirim atau kosong, email lama dipertahankan.\n\n**Penting soal email:** email adalah kunci yang dipakai `order-read` untuk mencocokkan order dengan pemiliknya. Kalau email diubah, `pelanggan` mengirim event `pelanggan.updated.queue`, lalu **dua service** listens ke event itu:\n- `order-read` -\u003e `UPDATE order_view SET email = baru`\n- `auth` -\u003e `UPDATE users SET email = baru`\n\nJadi email berubah serempak di 3 tempat: `auth_db.users`, `pelanggan_db.pelanggan`, dan `read_db.order_view`.\n\nSetelah email diganti, user yang-that **wajib login ulang**, karena token lama masih berisi email sebelumnya.\n\nUntuk mengetes: jalankan `POST /api/auth/register` dulu (atau andalkan auto-register di pre-request script), lalu `GET /api/pelanggan` untuk tahu `{{pelangganId}}`."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Get Semua Pelanggan",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/pelanggan",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "pelanggan"
+                                                                           ]
+                                                              },
+                                                      "description":  "Ambil semua pelanggan."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Get Pelanggan Berdasarkan ID",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{adminToken}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/pelanggan/1",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "pelanggan",
+                                                                               "1"
+                                                                           ]
+                                                              },
+                                                      "description":  "Ambil satu pelanggan berdasarkan ID."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "[NEGATIF] Token pelanggan - harus 403",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{token}}",
+                                                                         "description":  "Sengaja pakai token role pelanggan, bukan admin"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/pelanggan",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "pelanggan"
+                                                                           ]
+                                                              },
+                                                      "description":  "Uji proteksi role. Pakai token `{{token}}` (role pelanggan).\n\nHarus balas **403 Forbidden**."
+                                                  }
+                                  }
+                              ]
+                 },
+                 {
+                     "name":  "ORDER",
+                     "description":  "Service order sisi WRITE (8083). Token `{{token}}`.\n\n**Tidak ada endpoint GET sama sekali.** Order hanya bisa dibaca lewat folder ORDER-READ (CQRS) yang menyimpan snapshot-nya. Ini disengaja supaya tidak ada dua sumber data untuk order yang sama.",
+                     "item":  [
+                                  {
+                                      "name":  "Tambah Order",
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{token}}"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"produk_id\": 1,\n  \"pelanggan_id\": 1,\n  \"tgl_trans\": \"2026-10-15\",\n  \"jumlah\": 2,\n  \"total\": 20000\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/order",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "order"
+                                                                           ]
+                                                              },
+                                                      "description":  "Buat order baru.\n\nField: `produk_id`, `pelanggan_id`, `tgl_trans`, `jumlah`, `total`.\n\n`produk_id` dan `pelanggan_id` harus sudah ada (buat dulu lewat folder PELANGGAN \u0026 PRODUK pakai token admin).\n\nSetelah sukses, order mengirim event ke RabbitMQ ke 2 queue:\n- `order.email.queue` -\u003e service mail\n- `order.read.queue` -\u003e service order-read\n\nCek di RabbitMQ UI (http://localhost:15672) bahwa pesan masuk ke `order.read.queue`."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Update Order",
+                                      "request":  {
+                                                      "method":  "PUT",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{token}}"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"produk_id\": 1,\n  \"pelanggan_id\": 1,\n  \"tgl_trans\": \"2026-10-15\",\n  \"jumlah\": 3,\n  \"total\": 30000\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/order/{{orderId}}",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "order",
+                                                                               "{{orderId}}"
+                                                                           ]
+                                                              },
+                                                      "description":  "Update order. Event `ORDER_UPDATED` dikirim juga, jadi read service ikut berubah."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Hapus Order",
+                                      "request":  {
+                                                      "method":  "DELETE",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{token}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/order/{{orderId}}",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "order",
+                                                                               "{{orderId}}"
+                                                                           ]
+                                                              },
+                                                      "description":  "Hapus order. Response 204. Event `ORDER_DELETED` dikirim juga, jadi data hilang dari read service."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "[NEGATIF] Tanpa Token - harus 401",
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\n  \"produk_id\": 1,\n  \"pelanggan_id\": 1,\n  \"tgl_trans\": \"2026-10-16\",\n  \"jumlah\": 1,\n  \"total\": 10000\n}",
+                                                                   "options":  {
+                                                                                   "raw":  {
+                                                                                               "language":  "json"
+                                                                                           }
+                                                                               }
+                                                               },
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/order",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "order"
+                                                                           ]
+                                                              },
+                                                      "description":  "Uji proteksi JWT. **Sengaja tanpa header Authorization.**\n\nHarus balas **401**. Kalau dapat 200 atau 400, berarti filter JWT tidak aktif."
+                                                  }
+                                  }
+                              ]
+                 },
+                 {
+                     "name":  "ORDER-READ (CQRS)",
+                     "description":  "Service order sisi READ (8088). Token `{{token}}`.\n\nBaca dari database sendiri (`read_db`), **bukan** dari `order_db`. Diisi otomatis oleh event RabbitMQ dari service order.\n\n\u003e Data di sini **asynchronous**. Tambah Order dulu, tunggu 1-2 detik, baru cek folder ini.",
+                     "item":  [
+                                  {
+                                      "name":  "Get Semua Order (read side)",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{token}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/order-read",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "order-read"
+                                                                           ]
+                                                              },
+                                                      "description":  "Baca dari `read_db` tabel `order_view`.\n\nBandingkan dengan `ORDER \u003e Get Semua Order` yang baca dari `order_db`.\n\nKalau hasilnya kosong padahal sudah tambah order, cek:\n1. service `order-read` jalan?\n2. RabbitMQ hidup? queue `order.read.queue` ada pesannya (http://localhost:15672)?"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "Get Order Berdasarkan ID (read side)",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "Bearer {{token}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/order-read/{{orderId}}",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "order-read",
+                                                                               "{{orderId}}"
+                                                                           ]
+                                                              },
+                                                      "description":  "Ambil satu order dari sisi read.\n\nResponse berupa `order_view` yang datanya sudah dirangkai â€” ada `produk_nama`, `produk_harga`, `pelanggan_nama`, `pelanggan_alamat`, `email`.\n\nTidak perlu panggil service produk/pelanggan karena datanya sudah disimpan denormalisasi."
+                                                  }
+                                  },
+                                  {
+                                      "name":  "[NEGATIF] Tanpa Token - harus 401",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+
+                                                                 ],
+                                                      "url":  {
+                                                                  "raw":  "{{baseUrl}}/api/order-read",
+                                                                  "host":  [
+                                                                               "{{baseUrl}}"
+                                                                           ],
+                                                                  "path":  [
+                                                                               "api",
+                                                                               "order-read"
+                                                                           ]
+                                                              },
+                                                      "description":  "Uji proteksi JWT di sisi read. **Sengaja tanpa header Authorization.**\n\nHarus balas **401**."
+                                                  }
+                                  }
+                              ]
+                 }
+             ],
+    "variable":  [
+                     {
+                         "key":  "baseUrl",
+                         "value":  "http://localhost:9001",
+                         "type":  "string"
+                     },
+                     {
+                         "key":  "token",
+                         "value":  "",
+                         "type":  "string"
+                     },
+                     {
+                         "key":  "adminToken",
+                         "value":  "",
+                         "type":  "string"
+                     },
+                     {
+                         "key":  "orderId",
+                         "value":  "1",
+                         "type":  "string"
+                     },
+                     {
+                         "key":  "pelangganId",
+                         "value":  "1",
+                         "type":  "string"
+                     }
+                 ]
+}

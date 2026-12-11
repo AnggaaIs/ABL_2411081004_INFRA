@@ -1,0 +1,18 @@
+# Service punya repo masing-masing, jangan di-commit di sini
+auth/
+eureka/
+gateway/
+mail/
+order/
+order-read/
+pelanggan/
+produk/
+
+.vscode/
+target/
+**/target/
+*.log
+.env
+
+# folder arsip, isinya repo lain
+TIDAK DIPAKAI/
